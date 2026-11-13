@@ -1,19 +1,15 @@
 name: Pong 6.18.63 ACK-preservation arm64 host build
 on:
-  push:
-    branches:
-      - pong-a17-6.18.63-ack-preserve
-    paths:
-      - .github/workflows/pong618-63-ack-host-smoke.yml
   pull_request:
     branches:
       - pong-a17-6.18.63-integration
+      - pong-a17-6.18.60
     paths:
       - .github/workflows/pong618-63-ack-host-smoke.yml
   workflow_dispatch:
 
 concurrency:
-  group: pong-61863-ack-arm64-host-smoke
+  group: pong-61863-ack-arm64-host-smoke-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
