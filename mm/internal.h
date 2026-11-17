@@ -594,6 +594,8 @@ struct alloc_context {
 	 */
 	enum zone_type highest_zoneidx;
 	bool spread_dirty_pages;
+	/* Set by __alloc_pages_slowpath() before reclaim and compaction */
+	unsigned int reclaim_compact_order;
 };
 
 /*
@@ -910,6 +912,7 @@ struct compact_control {
  */
 struct capture_control {
 	struct compact_control *cc;
+	unsigned int order;
 	struct page *page;
 };
 
