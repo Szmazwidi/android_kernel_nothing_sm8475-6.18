@@ -2813,7 +2813,8 @@ out:
 	return ret;
 }
 
-static enum compact_result compact_zone_order(struct zone *zone, int order,
+static enum compact_result compact_zone_order(struct zone *zone,
+		unsigned int order, unsigned int capture_order,
 		gfp_t gfp_mask, enum compact_priority prio,
 		unsigned int alloc_flags, int highest_zoneidx,
 		struct page **capture)
@@ -2835,6 +2836,7 @@ static enum compact_result compact_zone_order(struct zone *zone, int order,
 	};
 	struct capture_control capc = {
 		.cc = &cc,
+		.order = capture_order,
 		.page = NULL,
 	};
 
@@ -2885,11 +2887,12 @@ enum compact_result try_to_compact_pages(gfp_t gfp_mask, unsigned int order,
 	struct zoneref *z;
 	struct zone *zone;
 	enum compact_result rc = COMPACT_SKIPPED;
+	unsigned int compact_order = ac->reclaim_compact_order;
 
 	if (!gfp_compaction_allowed(gfp_mask))
 		return COMPACT_SKIPPED;
 
-	trace_mm_compaction_try_to_compact_pages(order, gfp_mask, prio);
+	trace_mm_compaction_try_to_compact_pages(compact_order, gfp_mask, prio);
 
 	/* Compact each zone in the list */
 	for_each_zone_zonelist_nodemask(zone, z, ac->zonelist,
@@ -2907,13 +2910,13 @@ enum compact_result try_to_compact_pages(gfp_t gfp_mask, unsigned int order,
 				continue;
 
 		if (prio > MIN_COMPACT_PRIORITY
-					&& compaction_deferred(zone, order)) {
+					&& compaction_deferred(zone, compact_order)) {
 			rc = max_t(enum compact_result, COMPACT_DEFERRED, rc);
 			continue;
 		}
 
-		status = compact_zone_order(zone, order, gfp_mask, prio,
-				alloc_flags, ac->highest_zoneidx, capture);
+		status = compact_zone_order(zone, compact_order, order, gfp_mask,
+					    prio, alloc_flags, ac->highest_zoneidx, capture);
 		rc = max(status, rc);
 
 		/* The allocation should succeed, stop compacting */
@@ -2924,7 +2927,7 @@ enum compact_result try_to_compact_pages(gfp_t gfp_mask, unsigned int order,
 			 * will repeat this with true if allocation indeed
 			 * succeeds in this zone.
 			 */
-			compaction_defer_reset(zone, order, false);
+			compaction_defer_reset(zone, compact_order, false);
 
 			break;
 		}
@@ -2936,7 +2939,7 @@ enum compact_result try_to_compact_pages(gfp_t gfp_mask, unsigned int order,
 			 * so we defer compaction there. If it ends up
 			 * succeeding after all, it will be reset.
 			 */
-			defer_compaction(zone, order);
+			defer_compaction(zone, compact_order);
 
 		/*
 		 * We might have stopped compacting due to need_resched() in
