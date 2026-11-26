@@ -13,6 +13,8 @@
 #include <linux/miscdevice.h>
 #include <linux/module.h>
 #include <linux/poll.h>
+#include <linux/pong_snapuserd_diag.h>
+#include <linux/sched.h>
 #include <linux/uio.h>
 #include <linux/wait.h>
 #include <linux/workqueue.h>
@@ -144,10 +146,13 @@ struct target {
 	struct kref references;
 	int dm_destroyed;
 	bool daemon_terminated;
+	bool pong_absent_seen;
+	int pong_last_owner;
 };
 
 struct channel {
 	struct target *target;
+	int pong_owner;
 
 	/*
 	 * A channel has a single lock, which prevents multiple reads (or
@@ -218,9 +223,15 @@ static void process_delayed_work(struct work_struct *work)
 	 * Terminate the IO with an error
 	 */
 	list_del(&msg->to_user);
-	pr_err("I/O error: sector %llu: no user-space daemon for %s target\n",
-	       msg->bio->bi_iter.bi_sector,
-	       t->miscdev.name);
+	if (IS_BUILTIN(CONFIG_DM_USER) && unlikely(pong_snap_timeline_enabled) &&
+	    !t->pong_absent_seen) {
+		t->pong_absent_seen = true;
+		pong_snap_dm(PONG_SNAP_ABSENT, t->miscdev.name, t->pong_last_owner,
+			     t->dm_destroyed);
+	}
+	pr_err_ratelimited("I/O error: sector %llu: no user-space daemon for %s target\n",
+			   msg->bio->bi_iter.bi_sector,
+			   t->miscdev.name);
 	message_kill(msg, &t->message_pool);
 	mutex_unlock(&t->lock);
 }
@@ -784,6 +795,12 @@ static int dev_open(struct inode *inode, struct file *file)
 		return -ENOMEM;
 	}
 
+	if (IS_BUILTIN(CONFIG_DM_USER) && unlikely(pong_snap_timeline_enabled)) {
+		c->pong_owner = task_tgid_nr(current);
+		t->pong_last_owner = c->pong_owner;
+		t->pong_absent_seen = false;
+		pong_snap_dm(PONG_SNAP_OPEN, t->miscdev.name, c->pong_owner, 0);
+	}
 	mutex_unlock(&t->lock);
 	return 0;
 }
@@ -1001,6 +1018,9 @@ static int dev_release(struct inode *inode, struct file *file)
 
 	c = channel_from_file(file);
 	mutex_lock(&c->lock);
+	if (IS_BUILTIN(CONFIG_DM_USER) && unlikely(pong_snap_timeline_enabled))
+		pong_snap_dm(PONG_SNAP_CLOSE, c->target->miscdev.name, c->pong_owner,
+			     READ_ONCE(c->target->dm_destroyed));
 	channel_free(c);
 
 	return 0;
