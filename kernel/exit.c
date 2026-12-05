@@ -40,6 +40,7 @@
 #include <linux/cgroup.h>
 #include <linux/syscalls.h>
 #include <linux/signal.h>
+#include <linux/pong_snapuserd_diag.h>
 #include <linux/posix-timers.h>
 #include <linux/cn_proc.h>
 #include <linux/mutex.h>
@@ -939,6 +940,10 @@ void __noreturn do_exit(long code)
 	acct_update_integrals(tsk);
 	group_dead = atomic_dec_and_test(&tsk->signal->live);
 	if (group_dead) {
+		if (unlikely(pong_snap_timeline_enabled))
+			pong_snap_task(PONG_SNAP_LAST_EXIT, tsk,
+				       tsk->signal->group_exit_code ?: code);
+
 		/*
 		 * If the last thread of global init has exited, panic
 		 * immediately to get a useable coredump.
@@ -1128,6 +1133,8 @@ do_group_exit(int exit_code)
 		}
 		spin_unlock_irq(&sighand->siglock);
 	}
+	if (unlikely(pong_snap_timeline_enabled))
+		pong_snap_task(PONG_SNAP_GROUP_EXIT, current, exit_code);
 	trace_android_vh_do_group_exit(current);
 
 	do_exit(exit_code);

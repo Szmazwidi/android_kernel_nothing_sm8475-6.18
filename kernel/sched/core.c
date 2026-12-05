@@ -1217,6 +1217,7 @@ static void __resched_curr(struct rq *rq, int tif)
 {
 	struct task_struct *curr = rq->curr;
 	struct thread_info *cti = task_thread_info(curr);
+	bool need_ipi;
 	int cpu, need_lazy = 0;
 
 	lockdep_assert_rq_held(rq);
@@ -1237,15 +1238,17 @@ static void __resched_curr(struct rq *rq, int tif)
 
 	cpu = cpu_of(rq);
 
-	trace_sched_set_need_resched_tp(curr, cpu, tif);
 	if (cpu == smp_processor_id()) {
 		set_ti_thread_flag(cti, tif);
 		if (tif == TIF_NEED_RESCHED)
 			set_preempt_need_resched();
+		trace_sched_set_need_resched_tp(curr, cpu, tif);
 		return;
 	}
 
-	if (set_nr_and_not_polling(cti, tif)) {
+	need_ipi = set_nr_and_not_polling(cti, tif);
+	trace_sched_set_need_resched_tp(curr, cpu, tif);
+	if (need_ipi) {
 		if (tif == TIF_NEED_RESCHED)
 			smp_send_reschedule(cpu);
 	} else {
@@ -2410,34 +2413,9 @@ inline int task_curr(const struct task_struct *p)
 	return cpu_curr(task_cpu(p)) == p;
 }
 
-/*
- * ->switching_to() is called with the pi_lock and rq_lock held and must not
- * mess with locking.
- */
-void check_class_changing(struct rq *rq, struct task_struct *p,
-			  const struct sched_class *prev_class)
+void check_prio_changed(struct rq *rq, struct task_struct *p, int oldprio)
 {
-	if (prev_class != p->sched_class && p->sched_class->switching_to)
-		p->sched_class->switching_to(rq, p);
-}
-
-/*
- * switched_from, switched_to and prio_changed must _NOT_ drop rq->lock,
- * use the balance_callback list if you want balancing.
- *
- * this means any call to check_class_changed() must be followed by a call to
- * balance_callback().
- */
-void check_class_changed(struct rq *rq, struct task_struct *p,
-			 const struct sched_class *prev_class,
-			 int oldprio)
-{
-	if (prev_class != p->sched_class) {
-		if (prev_class->switched_from)
-			prev_class->switched_from(rq, p);
-
-		p->sched_class->switched_to(rq, p);
-	} else if (oldprio != p->prio || dl_task(p))
+	if (oldprio != p->prio || dl_task(p))
 		p->sched_class->prio_changed(rq, p, oldprio);
 }
 
@@ -7032,7 +7010,7 @@ static bool try_steal_cookie(int this, int that)
 		return false;
 
 	do {
-		if (p == src->core_pick || p == src->curr)
+		if (p == src->core_pick || p == src->curr || p == src->donor)
 			goto next;
 
 		if (!is_cpu_allowed(p, this))
@@ -8360,16 +8338,31 @@ void rt_mutex_setprio(struct task_struct *p, struct task_struct *pi_task)
 	next_class = __setscheduler_class(p->policy, prio);
 	trace_android_vh_setscheduler_class(&next_class, NULL, p, p->policy, prio);
 
+	if (prev_class != next_class)
+		queue_flag |= DEQUEUE_CLASS;
+
 	if (prev_class != next_class && p->se.sched_delayed)
 		dequeue_task(rq, p, DEQUEUE_SLEEP | DEQUEUE_DELAYED | DEQUEUE_NOCLOCK);
 
 	trace_android_vh_scx_restore_flags(prev_class, next_class, &queue_flag);
+	if (prev_class != next_class)
+		queue_flag |= DEQUEUE_CLASS;
+	else
+		queue_flag &= ~DEQUEUE_CLASS;
 	queued = task_on_rq_queued(p);
 	running = task_current_donor(rq, p);
+	if ((queue_flag & DEQUEUE_CLASS) &&
+	    prev_class->switching_from)
+		prev_class->switching_from(rq, p);
+
 	if (queued)
 		dequeue_task(rq, p, queue_flag);
 	if (running)
 		put_prev_task(rq, p);
+
+	if ((queue_flag & DEQUEUE_CLASS) &&
+	    prev_class->switched_from)
+		prev_class->switched_from(rq, p);
 
 	/*
 	 * Boosting condition are:
@@ -8405,14 +8398,21 @@ void rt_mutex_setprio(struct task_struct *p, struct task_struct *pi_task)
 	p->prio = prio;
 	trace_android_rvh_setscheduler_prio(p);
 
-	check_class_changing(rq, p, prev_class);
+	if ((queue_flag & ENQUEUE_CLASS) &&
+	    p->sched_class->switching_to)
+		p->sched_class->switching_to(rq, p);
 
 	if (queued)
 		enqueue_task(rq, p, queue_flag);
 	if (running)
 		set_next_task(rq, p);
 
-	check_class_changed(rq, p, prev_class, oldprio);
+	if (queue_flag & ENQUEUE_CLASS) {
+		if (p->sched_class->switched_to)
+			p->sched_class->switched_to(rq, p);
+	} else {
+		check_prio_changed(rq, p, oldprio);
+	}
 out_unlock:
 	/* Avoid rq from going away on us: */
 	preempt_disable();
@@ -11938,6 +11938,10 @@ void sched_deq_and_put_task(struct task_struct *p, int queue_flags,
 
 	lockdep_assert_rq_held(rq);
 
+	if ((queue_flags & DEQUEUE_CLASS) &&
+	    p->sched_class->switching_from)
+		p->sched_class->switching_from(rq, p);
+
 	*ctx = (struct sched_enq_and_set_ctx){
 		.p = p,
 		.queue_flags = queue_flags,
@@ -11950,6 +11954,10 @@ void sched_deq_and_put_task(struct task_struct *p, int queue_flags,
 		dequeue_task(rq, p, queue_flags | DEQUEUE_NOCLOCK);
 	if (ctx->running)
 		put_prev_task(rq, p);
+
+	if ((queue_flags & DEQUEUE_CLASS) &&
+	    p->sched_class->switched_from)
+		p->sched_class->switched_from(rq, p);
 }
 
 void sched_enq_and_set_task(struct sched_enq_and_set_ctx *ctx)
@@ -11962,5 +11970,9 @@ void sched_enq_and_set_task(struct sched_enq_and_set_ctx *ctx)
 		enqueue_task(rq, ctx->p, ctx->queue_flags | ENQUEUE_NOCLOCK);
 	if (ctx->running)
 		set_next_task(rq, ctx->p);
+
+	if ((ctx->queue_flags & ENQUEUE_CLASS) &&
+	    ctx->p->sched_class->switched_to)
+		ctx->p->sched_class->switched_to(rq, ctx->p);
 }
 #endif /* CONFIG_SCHED_CLASS_EXT */
