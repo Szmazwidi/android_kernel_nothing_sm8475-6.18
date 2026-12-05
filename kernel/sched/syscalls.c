@@ -337,8 +337,8 @@ static bool check_same_owner(struct task_struct *p)
 static int uclamp_validate(struct task_struct *p,
 			   const struct sched_attr *attr)
 {
-	int util_min = p->uclamp_req[UCLAMP_MIN].value;
-	int util_max = p->uclamp_req[UCLAMP_MAX].value;
+	unsigned int util_min = p->uclamp_req[UCLAMP_MIN].value;
+	unsigned int util_max = p->uclamp_req[UCLAMP_MAX].value;
 	bool done = false;
 	int ret = 0;
 
@@ -661,7 +661,7 @@ change:
 			 * the entire root_domain to become SCHED_DEADLINE. We
 			 * will also fail if there's no bandwidth available.
 			 */
-			if (!cpumask_subset(span, p->cpus_ptr) ||
+			if (!cpumask_subset(span, &p->cpus_mask) ||
 			    rq->rd->dl_bw.bw == 0) {
 				retval = -EPERM;
 				goto unlock;
@@ -673,8 +673,10 @@ change:
 	if (unlikely(oldpolicy != -1 && oldpolicy != p->policy)) {
 		policy = oldpolicy = -1;
 		task_rq_unlock(rq, p, &rf);
-		if (cpuset_locked)
+		if (cpuset_locked) {
 			cpuset_unlock();
+			cpuset_locked = false;
+		}
 		goto recheck;
 	}
 
@@ -709,16 +711,31 @@ change:
 	next_class = __setscheduler_class(policy, newprio);
 	trace_android_vh_setscheduler_class(&next_class, NULL, p, policy, newprio);
 
+	if (prev_class != next_class)
+		queue_flags |= DEQUEUE_CLASS;
+
 	if (prev_class != next_class && p->se.sched_delayed)
 		dequeue_task(rq, p, DEQUEUE_SLEEP | DEQUEUE_DELAYED | DEQUEUE_NOCLOCK);
 
 	trace_android_vh_scx_restore_flags(prev_class, next_class, &queue_flags);
+	if (!(attr->sched_flags & SCHED_FLAG_KEEP_PARAMS) && prev_class != next_class)
+		queue_flags |= DEQUEUE_CLASS;
+	else
+		queue_flags &= ~DEQUEUE_CLASS;
 	queued = task_on_rq_queued(p);
 	running = task_current_donor(rq, p);
+	if ((queue_flags & DEQUEUE_CLASS) &&
+	    prev_class->switching_from)
+		prev_class->switching_from(rq, p);
+
 	if (queued)
 		dequeue_task(rq, p, queue_flags);
 	if (running)
 		put_prev_task(rq, p);
+
+	if ((queue_flags & DEQUEUE_CLASS) &&
+	    prev_class->switched_from)
+		prev_class->switched_from(rq, p);
 
 	if (!(attr->sched_flags & SCHED_FLAG_KEEP_PARAMS)) {
 		__setscheduler_params(p, attr);
@@ -727,7 +744,9 @@ change:
 		trace_android_rvh_setscheduler(p);
 	}
 	__setscheduler_uclamp(p, attr);
-	check_class_changing(rq, p, prev_class);
+	if ((queue_flags & ENQUEUE_CLASS) &&
+	    p->sched_class->switching_to)
+		p->sched_class->switching_to(rq, p);
 
 	if (queued) {
 		/*
@@ -742,7 +761,12 @@ change:
 	if (running)
 		set_next_task(rq, p);
 
-	check_class_changed(rq, p, prev_class, oldprio);
+	if (queue_flags & ENQUEUE_CLASS) {
+		if (p->sched_class->switched_to)
+			p->sched_class->switched_to(rq, p);
+	} else {
+		check_prio_changed(rq, p, oldprio);
+	}
 
 	/* Avoid rq from going away on us: */
 	preempt_disable();

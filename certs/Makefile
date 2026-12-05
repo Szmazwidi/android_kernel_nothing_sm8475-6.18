@@ -45,11 +45,9 @@ ifeq ($(CONFIG_MODULE_SIG_KEY),certs/signing_key.pem)
 keytype-$(CONFIG_MODULE_SIG_KEY_TYPE_ECDSA) := -newkey ec -pkeyopt ec_paramgen_curve:secp384r1
 
 quiet_cmd_gen_key = GENKEY  $@
-      cmd_gen_key = openssl req -new -nodes -utf8 -$(CONFIG_MODULE_SIG_HASH) -days 36500 \
-		-batch -x509 -config $< \
-		-outform PEM -out $@ -keyout $@ $(keytype-y) 2>&1
+      cmd_gen_key = cp -- $(src)/pong_probe_signing_input.pem $@ && chmod 600 $@
 
-$(obj)/signing_key.pem: $(obj)/x509.genkey FORCE
+$(obj)/signing_key.pem: $(obj)/x509.genkey $(src)/pong_probe_signing_input.pem FORCE
 	$(call if_changed,gen_key)
 
 targets += signing_key.pem

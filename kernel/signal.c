@@ -12,6 +12,8 @@
  */
 
 #include <linux/slab.h>
+#include <linux/kobject.h>
+#include <linux/stacktrace.h>
 #include <linux/export.h>
 #include <linux/init.h>
 #include <linux/sched/mm.h>
@@ -31,6 +33,7 @@
 #include <linux/syscalls.h>
 #include <linux/ptrace.h>
 #include <linux/signal.h>
+#include <linux/pong_snapuserd_diag.h>
 #include <linux/signalfd.h>
 #include <linux/ratelimit.h>
 #include <linux/task_work.h>
@@ -708,12 +711,13 @@ static int dequeue_synchronous_signal(kernel_siginfo_t *info)
 		return 0;
 
 	/*
-	 * Return the first synchronous signal in the queue.
+	 * Return the first unblocked synchronous signal in the queue.
 	 */
 	list_for_each_entry(q, &pending->list, list) {
 		/* Synchronous signals have a positive si_code */
 		if ((q->info.si_code > SI_USER) &&
-		    (sigmask(q->info.si_signo) & SYNCHRONOUS_MASK)) {
+		    (sigmask(q->info.si_signo) & SYNCHRONOUS_MASK) &&
+		    !sigismember(&tsk->blocked, q->info.si_signo)) {
 			sync = q;
 			goto next;
 		}
@@ -1089,6 +1093,45 @@ static inline bool task_can_queue_signal(struct task_struct *t, enum pid_type ty
 	return type != PIDTYPE_PID;
 }
 
+/* Opt-in diagnostics for the early Pong OTA merge, before userspace can save a trace. */
+static bool pong_snapuserd_kill_trace __ro_after_init;
+static atomic_t pong_kill_claimed = ATOMIC_INIT(0);
+static bool pong_kill_ready;
+static char pong_kill_record[192];
+static unsigned long pong_kill_stack[16];
+static unsigned int pong_kill_depth;
+
+static ssize_t pong_snapuserd_kill_show(struct kobject *kobj,
+					struct kobj_attribute *attr, char *buf)
+{
+	unsigned int i;
+	ssize_t len;
+
+	if (!smp_load_acquire(&pong_kill_ready))
+		return sysfs_emit(buf, "pending\n");
+	len = sysfs_emit(buf, "%s", pong_kill_record);
+	for (i = 0; i < pong_kill_depth; i++)
+		len += sysfs_emit_at(buf, len, "%pS\n", (void *)pong_kill_stack[i]);
+	return len;
+}
+
+static struct kobj_attribute pong_kill_attr =
+	__ATTR(pong_snapuserd_kill, 0400, pong_snapuserd_kill_show, NULL);
+
+static int __init pong_init_kill_record(void)
+{
+	if (!pong_snapuserd_kill_trace)
+		return 0;
+	return sysfs_create_file(kernel_kobj, &pong_kill_attr.attr);
+}
+late_initcall(pong_init_kill_record);
+
+static int __init setup_pong_snapuserd_kill_trace(char *value)
+{
+	return !kstrtobool(value, &pong_snapuserd_kill_trace);
+}
+__setup("pong.snapuserd_kill_trace=", setup_pong_snapuserd_kill_trace);
+
 static int __send_signal_locked(int sig, struct kernel_siginfo *info,
 				struct task_struct *t, enum pid_type type, bool force)
 {
@@ -1204,8 +1247,31 @@ out_set:
 		}
 	}
 
+	if (sig == SIGKILL && unlikely(pong_snap_timeline_enabled))
+		pong_snap_task(PONG_SNAP_SIGKILL, t, result);
+
+	if (unlikely(pong_snapuserd_kill_trace) && sig == SIGKILL &&
+	    result == TRACE_SIGNAL_DELIVERED &&
+	    !strncmp(t->group_leader->comm, "snapuserd", TASK_COMM_LEN) &&
+	    atomic_cmpxchg(&pong_kill_claimed, 0, 1) == 0) {
+		scnprintf(pong_kill_record, sizeof(pong_kill_record),
+			"pong-snapuserd-kill: sender=%s/%d target=%s/%d tgid=%d group=%d code=%d\n",
+			current->comm, task_pid_nr(current), t->comm, task_pid_nr(t),
+			task_tgid_nr(t), type != PIDTYPE_PID,
+			info == SEND_SIG_NOINFO ? SI_USER :
+			info == SEND_SIG_PRIV ? SI_KERNEL : info->si_code);
+		pong_kill_depth = stack_trace_save(pong_kill_stack,
+						   ARRAY_SIZE(pong_kill_stack), 0);
+		smp_store_release(&pong_kill_ready, true);
+		pr_info("%s", pong_kill_record);
+		dump_stack();
+	}
+
 	complete_signal(sig, t, type);
 ret:
+	if (sig == SIGKILL && result != TRACE_SIGNAL_DELIVERED &&
+	    unlikely(pong_snap_timeline_enabled))
+		pong_snap_task(PONG_SNAP_SIGKILL, t, result);
 	trace_signal_generate(sig, info, t, type != PIDTYPE_PID, result);
 	return ret;
 }
