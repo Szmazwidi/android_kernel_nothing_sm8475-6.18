@@ -1606,10 +1606,22 @@ static int ufshcd_devfreq_target(struct device *dev,
 
 		dev_pm_opp_put(opp);
 	} else {
-		/* Override with the closest supported frequency */
+		long rounded_freq;
+
 		clki = list_first_entry(&hba->clk_list_head, struct ufs_clk_info,
 					list);
-		*freq =	(unsigned long) clk_round_rate(clki->clk, *freq);
+		rounded_freq = clk_round_rate(clki->clk, *freq);
+		if (rounded_freq < 0)
+			return rounded_freq;
+
+		/*
+		 * Legacy scaling selects one of two nominal DT bounds.
+		 * Keep a request for the maximum bound even if CCF rounds
+		 * it to a different achievable rate. Otherwise the exact
+		 * max_freq comparison below turns it into a downscale.
+		 */
+		if (*freq != clki->max_freq)
+			*freq = rounded_freq;
 	}
 
 	scoped_guard(spinlock_irqsave, &hba->clk_scaling.lock)
