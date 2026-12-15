@@ -1091,7 +1091,9 @@ int device_links_check_suppliers(struct device *dev)
 		}
 		WRITE_ONCE(link->status, DL_STATE_CONSUMER_PROBE);
 	}
-	dev->links.status = DL_DEV_PROBING;
+	/* really_probe() returns immediately on deferral, without cleanup. */
+	if (ret != -EPROBE_DEFER)
+		dev->links.status = DL_DEV_PROBING;
 
 	device_links_write_unlock();
 
