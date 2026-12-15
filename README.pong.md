@@ -1,4 +1,22 @@
-# Nothing Phone (2) — Android 17 / Linux 6.18.60 source candidate
+# Nothing Phone (2) — Android 17 / Linux 6.18.66 kernel
+
+[Szmazwidi](https://github.com/Szmazwidi) maintains and co-develops the Pong
+port with OpenAI Codex. Szmazwidi selected the integration baseline, ran
+hardware trials and reported what was visible during boot. Those observations
+helped separate the display fault from the driver probe warning.
+
+The shared porting work includes the R7 integration through
+[687481d94](https://github.com/Szmazwidi/android_kernel_nothing_sm8475-6.18/commit/687481d94)
+and qualification of [the supplier deferral fix](https://github.com/Szmazwidi/android_kernel_nothing_sm8475-6.18/commit/92ef893db8c9e027dd7f739857fff7f61571aa3c).
+Two lab boots with the corrected driver core showed no recurrence of the
+supplier warning. The stripe and subsequent black screen still occurred.
+These observations cover the lab images only.
+
+The ACK and stable changes retain their original authors, including Thinh
+Nguyen for the DWC3 fixes and Bean Huo for the UFS changes. The earlier
+build notes and credits below describe the historical source candidate.
+
+## Nothing Phone (2) — Android 17 / Linux 6.18.60 source candidate
 
 This branch extends the verified `pong-a17-6.18.59` source release with the
 signed upstream v6.18.60 tag, commit
