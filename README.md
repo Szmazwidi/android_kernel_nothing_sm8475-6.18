@@ -1,5 +1,7 @@
 # Nothing Phone (2) · Linux 6.18.66 · LineageOS 24.0
 
+[Szmazwidi](https://github.com/Szmazwidi) and OpenAI Codex co-develop this port. See the [commit-by-commit credits](docs/PONG-AUTHORS.md).
+
 This development branch combines the R7 changes, the PROBE174 supplier
 deferral fix and PM177. The PM177 link reused the PROBE174 driver core
 and changed the wakeup object. The exported symbol comparison covered
