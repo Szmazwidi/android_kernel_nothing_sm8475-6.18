@@ -1,3 +1,19 @@
+# Nothing Phone (2) · Linux 6.18.66 · LineageOS 24.0
+
+This development branch combines the R7 changes, the PROBE174 supplier
+deferral fix and PM177. The PM177 link reused the PROBE174 driver core
+and changed the wakeup object. The exported symbol comparison covered
+9,347 entries. The retained kernel Image used by the Goodix195 bank has
+SHA-256 0a9723fa7e29b5b605ce4cab30816df7e620ca86e4fff5bf93a54e72185501bb.
+
+Use the same branch name in [modules](https://github.com/Szmazwidi/android_kernel_nothing_sm8475-modules-6.18/tree/pong-a17-6.18.66-lineage)
+and [device](https://github.com/Szmazwidi/android_device_nothing_Pong/tree/pong-a17-6.18.66-lineage).
+See [kernel contributors and older targets](README.pong.md). The image
+hash identifies a previous build. A fresh build from a different Git tip
+can have a different release string. Display handoff is still under test.
+
+## Android common kernel contribution guide
+
 # How do I submit patches to Android Common Kernels
 
 1. BEST: Make all of your changes to upstream Linux. If appropriate, backport to the stable releases.

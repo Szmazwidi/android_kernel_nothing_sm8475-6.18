@@ -145,3 +145,20 @@ packaging new modules with their matching Image and key.
 The full ACK and stable v6.18.59 history is kept; nothing below `926a323dc266` or in the
 stable merge parent was changed. The `pong:` commits and the U59 integration are by Szmazwidi; they were written with OpenAI Codex and prepared for publication with Claude,
 as their trailers state.
+
+
+## R7 contributor record
+
+[Szmazwidi](https://github.com/Szmazwidi) co-develops and maintains this port
+with OpenAI Codex. Szmazwidi selected the Pong baseline, ran hardware trials
+and reported the results that guided integration and validation.
+
+The R7 source revision is [687481d94](https://github.com/Szmazwidi/android_kernel_nothing_sm8475-6.18/commit/687481d94b25067a438162e6547caa30f0f82ade). Joint work on Pong covers
+the Linux 6.18.66 merge and ACK adaptations ([47def2175](https://github.com/Szmazwidi/android_kernel_nothing_sm8475-6.18/commit/47def2175cdb1a622b64576ef0212c38395965ca), [019c6e648](https://github.com/Szmazwidi/android_kernel_nothing_sm8475-6.18/commit/019c6e6489530108e1d46de39a935316277bbc95),
+[10a6969cd](https://github.com/Szmazwidi/android_kernel_nothing_sm8475-6.18/commit/10a6969cd6795c7a75a4ca84f08baaafbaadc614), [c5098c7ca](https://github.com/Szmazwidi/android_kernel_nothing_sm8475-6.18/commit/c5098c7ca4d9d27b672586c244e48c56a98a1b5d)), Kleaf inputs ([8360c9b31](https://github.com/Szmazwidi/android_kernel_nothing_sm8475-6.18/commit/8360c9b319529bb091649af7fb4ee24318fbf55d)), the DWC3 integration
+([852eec411](https://github.com/Szmazwidi/android_kernel_nothing_sm8475-6.18/commit/852eec4111738e340ddd07e3fa9a69bf2aa2336e)), UFS rate handling ([211077fd4](https://github.com/Szmazwidi/android_kernel_nothing_sm8475-6.18/commit/211077fd417df41dc013375ab9e8580510b31a65)), devfreq ([f22902a4b](https://github.com/Szmazwidi/android_kernel_nothing_sm8475-6.18/commit/f22902a4b619272a69192344b8a50bf54e14f0d4)) and
+suspend accounting ([687481d94](https://github.com/Szmazwidi/android_kernel_nothing_sm8475-6.18/commit/687481d94b25067a438162e6547caa30f0f82ade)).
+
+Thinh Nguyen authored the upstream DWC3 fixes referenced by the integration
+commit. Bean Huo authored the two UFS clock changes ([4d55886e6](https://github.com/Szmazwidi/android_kernel_nothing_sm8475-6.18/commit/4d55886e6adc4853f09ceeacf988924a43e612e2) and
+[edc418015](https://github.com/Szmazwidi/android_kernel_nothing_sm8475-6.18/commit/edc41801569fe28a3c32793ee20730412d3eb0fd)). Their original authorship and upstream history remain intact.
